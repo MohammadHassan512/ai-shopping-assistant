@@ -1,9 +1,10 @@
-import json
-from anthropic import Anthropic
+import os
 from dotenv import load_dotenv
+from google import genai
+from google.genai import types
 
 load_dotenv()
-client = Anthropic()
+client = genai.Client(api_key=os.environ["GEMINI_API_KEY"])
 
 PRODUCTS = [
     {"name": "Boat Headphones", "price": 450, "category": "headphones"},
@@ -11,46 +12,21 @@ PRODUCTS = [
     {"name": "USB Cable", "price": 100, "category": "cables"},
 ]
 
-def search_products(category, max_price=None):
+def search_products(category: str, max_price: float = 0) -> list:
+    """Store mein category ke products dhoondo. max_price 0 ho to koi limit nahi."""
     return [
         p for p in PRODUCTS
         if p["category"] == category
-        and (max_price is None or p["price"] <= max_price)
+        and (max_price == 0 or p["price"] <= max_price)
     ]
 
-TOOLS = [{
-    "name": "search_products",
-    "description": "Store mein products dhoondo",
-    "input_schema": {
-        "type": "object",
-        "properties": {
-            "category": {"type": "string"},
-            "max_price": {"type": "number"},
-        },
-        "required": ["category"],
-    },
-}]
-
 def reply(text):
-    messages = [{"role": "user", "content": text}]
-    while True:
-        r = client.messages.create(
-            model="claude-sonnet-5-5",
-            max_tokens=1000,
-            system="Tum friendly shopping assistant ho. Urdu/English dono mein jawab do.",
-            tools=TOOLS,
-            messages=messages,
-        )
-        if r.stop_reason != "tool_use":
-            return "".join(b.text for b in r.content if b.type == "text")
-        messages.append({"role": "assistant", "content": r.content})
-        results = []
-        for b in r.content:
-            if b.type == "tool_use":
-                out = search_products(**b.input)
-                results.append({
-                    "type": "tool_result",
-                    "tool_use_id": b.id,
-                    "content": json.dumps(out),
-                })
-        messages.append({"role": "user", "content": results})
+    r = client.models.generate_content(
+        model="gemini-2.5-flash",
+        contents=text,
+        config=types.GenerateContentConfig(
+            system_instruction="Tum friendly shopping assistant ho. Urdu/English dono mein jawab do.",
+            tools=[search_products],
+        ),
+    )
+    return r.text
